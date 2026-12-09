@@ -1,0 +1,14 @@
+# Core Data Manipulation & Numerics
+pandas>=2.2.0
+numpy>=1.26.0
+
+# Machine Learning & Explainability (Portfolio Layer)
+scikit-learn>=1.5.0
+lightgbm>=4.5.0
+shap>=0.46.0
+
+# Visualization & Interactive Dashboard (Optional if deploying via Streamlit)
+matplotlib>=3.9.0
+seaborn>=0.13.0
+plotly>=5.24.0
+streamlit>=1.39.0
