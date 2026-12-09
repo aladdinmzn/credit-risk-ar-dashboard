@@ -189,9 +189,9 @@ try:
 
     tab_a, tab_b, tab_c = st.tabs(
         [
-            "🚦 Pillar A: Go / No-Go Gatekeeper",
-            "⏳ Pillar B: Aging Receivables & CEI",
-            "💳 Pillar C: Payment Behavior & Friction",
+            "🚦 Go / No-Go Gatekeeper",
+            "⏳ Aging Receivables & CEI",
+            "💳 Payment Behavior & Friction",
         ]
     )
 
