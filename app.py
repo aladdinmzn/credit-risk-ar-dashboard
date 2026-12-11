@@ -4,55 +4,88 @@ from datetime import date
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+from plotly.subplots import make_subplots
+import plotly.graph_objects as go
 
 from src.preprocessing import load_and_clean_djawahir
 from src.pillar_gatekeeper import build_gatekeeper_table
 from src.pillar_aging import build_aging_summary, build_client_aging_matrix, compute_cei
 from src.pillar_behavior import build_payment_behavior_metrics
+from src.pillar_concentration import (
+    build_pareto_debtors,
+    build_monthly_dso_trend,
+    build_sales_rep_exposure,
+)
 
 st.set_page_config(page_title="AR & Credit Risk Intelligence", layout="wide")
 
-PRIMARY_COLOR = "#11254e"
-SECONDARY_COLOR = "#8ad6fb"
+PRIMARY_COLOR = "#11254e"    # Deep Industrial Navy
+SECONDARY_COLOR = "#8ad6fb"  # Electric Sky Cyan
+CANVAS_BG = "#a5d9f5"        # Soft Low-Glare Industrial Slate-Ice
+CARD_BG = "#fdfbfbff"          # Muted Off-White Card Surface
+TEXT_BLACK = "#000000"
 
-# Custom CSS for #11254e (Primary), #8ad6fb (Secondary), and Emphasized KPI Cards
 st.markdown(
     f"""
     <style>
-        /* Header Banner */
+        /* Import Industrial & Technical Google Fonts */
+        @import url('https://googleapis.com');
+
+        /* Low-Glare Industrial Canvas & Font */
+        html, body, [class*="css"], .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
+            background-color: {CANVAS_BG} !important;
+            color: {TEXT_BLACK} !important;
+            font-family: 'Space Grotesk', sans-serif !important;
+        }}
+
+        header[data-testid="stHeader"] {{
+            background-color: {CANVAS_BG} !important;
+        }}
+
+        /* Main Page Headings in Primary Color (#11254e) */
+        h1, h2, h3, h4, .stSubheader, [data-testid="stMarkdownContainer"] h2, [data-testid="stMarkdownContainer"] h3 {{
+            color: {PRIMARY_COLOR} !important;
+            font-family: 'Space Grotesk', sans-serif !important;
+            font-weight: 700 !important;
+            letter-spacing: -0.01em;
+        }}
+
+        /* Top Branded Banner */
         .main-header {{
             background: linear-gradient(135deg, {PRIMARY_COLOR} 0%, #1b3b7a 100%);
             padding: 1.5rem 2rem;
             border-radius: 12px;
             border-bottom: 4px solid {SECONDARY_COLOR};
-            color: white;
+            color: #ffffff;
             margin-bottom: 1.5rem;
+            box-shadow: 0 6px 18px rgba(17, 37, 78, 0.16);
         }}
         .main-header h1 {{
-            color: white;
+            color: #ffffff !important;
             margin: 0;
             font-size: 1.85rem;
         }}
         .main-header p {{
-            color: {SECONDARY_COLOR};
+            color: {SECONDARY_COLOR} !important;
             margin: 0.35rem 0 0 0;
             font-size: 0.95rem;
+            font-family: 'JetBrains Mono', monospace !important;
         }}
 
-        /* Sidebar Styling */
-        section[data-testid="stSidebar"] {{
-            background-color: {PRIMARY_COLOR};
+        /* Original Deep Navy Sidebar (#11254e) + White Text */
+        section[data-testid="stSidebar"], section[data-testid="stSidebar"] > div {{
+            background-color: {PRIMARY_COLOR} !important;
         }}
         section[data-testid="stSidebar"] * {{
             color: #ffffff !important;
         }}
         section[data-testid="stSidebar"] input,
         section[data-testid="stSidebar"] div[data-baseweb="select"] * {{
-            color: {PRIMARY_COLOR} !important;
+            color: {SECONDARY_COLOR} !important;
         }}
         section[data-testid="stSidebar"] [data-testid="stFileUploader"] section {{
-            background-color: rgba(138, 214, 251, 0.14);
-            border: 1px dashed {SECONDARY_COLOR};
+            background-color: rgba(138, 214, 251, 0.14) !important;
+            border: 1.5px dashed {SECONDARY_COLOR} !important;
         }}
         section[data-testid="stSidebar"] [data-testid="stFileUploader"] button {{
             color: {PRIMARY_COLOR} !important;
@@ -60,44 +93,87 @@ st.markdown(
             font-weight: 700 !important;
         }}
 
-        /* Emphasized KPI Metric Cards */
+        /* Replace Predefined Red Accents with #8ad6fb & #11254e */
+        span[data-baseweb="tag"] {{
+            background-color: {SECONDARY_COLOR} !important;
+            color: {PRIMARY_COLOR} !important;
+            border: 1px solid {PRIMARY_COLOR} !important;
+            font-weight: 700 !important;
+        }}
+        span[data-baseweb="tag"] svg {{
+            fill: {PRIMARY_COLOR} !important;
+        }}
+        div[data-baseweb="input"]:focus-within,
+        div[data-baseweb="select"] > div:focus-within {{
+            border-color: {SECONDARY_COLOR} !important;
+            box-shadow: 0 0 0 2px {SECONDARY_COLOR} !important;
+        }}
+
+        /* Emphasized Industrial KPI Metric Cards (Soft Off-White Surface) */
         div[data-testid="stMetric"] {{
-            background: linear-gradient(180deg, #ffffff 0%, #f4faff 100%);
+            background: linear-gradient(180deg, {CARD_BG} 0%, #e4eff9 100%) !important;
             border-left: 6px solid {PRIMARY_COLOR};
-            border-top: 1px solid #d0e7f9;
-            border-right: 1px solid #d0e7f9;
-            border-bottom: 3px solid {SECONDARY_COLOR};
+            border-top: 1px solid #cbd5e1;
+            border-right: 1px solid #cbd5e1;
+            border-bottom: 4px solid {SECONDARY_COLOR};
             padding: 18px 22px;
             border-radius: 10px;
-            box-shadow: 0 6px 14px rgba(17, 37, 78, 0.09);
+            box-shadow: 0 5px 14px rgba(17, 37, 78, 0.10);
         }}
         div[data-testid="stMetric"] label {{
-            color: #334155 !important;
+            color: {PRIMARY_COLOR} !important;
             font-weight: 700 !important;
-            font-size: 0.85rem !important;
+            font-size: 0.83rem !important;
             text-transform: uppercase;
             letter-spacing: 0.05em;
         }}
         div[data-testid="stMetric"] div[data-testid="stMetricValue"] {{
             color: {PRIMARY_COLOR} !important;
-            font-size: 1.85rem !important;
+            font-family: 'JetBrains Mono', monospace !important;
+            font-size: 1.8rem !important;
             font-weight: 800 !important;
         }}
 
         /* Tabs Styling */
+        div[data-baseweb="tab-highlight"] {{
+            background-color: {PRIMARY_COLOR} !important;
+            height: 4px !important;
+        }}
         button[data-baseweb="tab"] {{
+            font-family: 'Space Grotesk', sans-serif !important;
             font-weight: 700 !important;
             color: {PRIMARY_COLOR} !important;
             font-size: 1rem !important;
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
-            border-bottom: 3px solid {SECONDARY_COLOR} !important;
-            background-color: rgba(138, 214, 251, 0.22) !important;
+            background-color: rgba(138, 214, 251, 0.28) !important;
+        }}
+
+        /* Dataframes & Tables: Low-Glare Off-White + Black Content (#000000) */
+        [data-testid="stDataFrame"], [data-testid="stTable"], table {{
+            background-color: {CARD_BG} !important;
+            color: {TEXT_BLACK} !important;
+            font-family: 'JetBrains Mono', monospace !important;
+            font-size: 0.85rem !important;
+            border: 1.5px solid {PRIMARY_COLOR} !important;
+            border-radius: 6px;
+        }}
+        th {{
+            background-color: {PRIMARY_COLOR} !important;
+            color: #ffffff !important;
+            font-family: 'Space Grotesk', sans-serif !important;
+            font-weight: 700 !important;
+        }}
+        td {{
+            color: {TEXT_BLACK} !important;
+            background-color: {CARD_BG} !important;
         }}
     </style>
     """,
     unsafe_allow_html=True,
 )
+
+
 
 # Top Branded Banner
 st.markdown(
@@ -125,7 +201,7 @@ uploaded_t2 = st.sidebar.file_uploader(
 
 st.sidebar.divider()
 st.sidebar.header("⚙️ Evaluation Settings")
-ref_date = st.sidebar.date_input("Reference Evaluation Date", value=date(2026, 12, 6))
+ref_date = st.sidebar.date_input("Reference Evaluation Date", value=date(2026, 12, 11))
 cei_window = st.sidebar.selectbox(
     "CEI Lookback Period (Days)", options=[30, 90, 180, 365], index=1
 )
@@ -148,6 +224,12 @@ def get_all_data(t1_bytes, t2_bytes, r_date, window_days):
     beh_kpis, method_friction_df, client_discipline_df = build_payment_behavior_metrics(
         df_inv
     )
+
+    # Pillar D — Portfolio Concentration & DSO
+    pareto_df, conc_kpis = build_pareto_debtors(gk, top_n=10)
+    dso_trend_df = build_monthly_dso_trend(df_inv, reference_date=str(r_date))
+    rep_exposure_df = build_sales_rep_exposure(df_inv)
+
     return (
         df_inv,
         df_unalloc,
@@ -158,6 +240,10 @@ def get_all_data(t1_bytes, t2_bytes, r_date, window_days):
         beh_kpis,
         method_friction_df,
         client_discipline_df,
+        pareto_df,
+        conc_kpis,
+        dso_trend_df,
+        rep_exposure_df,
     )
 
 
@@ -180,6 +266,10 @@ try:
         beh_kpis,
         method_friction_df,
         client_discipline_df,
+        pareto_df,
+        conc_kpis,
+        dso_trend_df,
+        rep_exposure_df,
     ) = get_all_data(
         uploaded_t1.getvalue(),
         uploaded_t2.getvalue(),
@@ -187,11 +277,12 @@ try:
         cei_window,
     )
 
-    tab_a, tab_b, tab_c = st.tabs(
+    tab_a, tab_b, tab_c, tab_d = st.tabs(
         [
             "🚦 Go / No-Go Gatekeeper",
             "⏳ Aging Receivables & CEI",
             "💳 Payment Behavior & Friction",
+            "📈 Concentration & DSO Trends",
         ]
     )
 
@@ -513,6 +604,150 @@ try:
             use_container_width=True,
             height=420,
         )
+
+    # =========================================================================
+    # TAB 4: PILLAR D — PORTFOLIO CONCENTRATION & DSO TRENDS
+    # =========================================================================
+    with tab_d:
+        rolling = (
+            dso_trend_df["Rolling_3M_DSO"].dropna()
+            if "Rolling_3M_DSO" in dso_trend_df.columns
+            else pd.Series(dtype=float)
+        )
+        latest_dso = rolling.iloc[-1] if not rolling.empty else 0.0
+
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric("Top 5 Debtors Share", f"{conc_kpis['top5_share_pct']:.1f}%")
+        d2.metric("Top 10 Debtors Share", f"{conc_kpis['top10_share_pct']:.1f}%")
+        d3.metric("Clients Holding 80% of AR", f"{conc_kpis['clients_for_80pct']}")
+        d4.metric("3-Month Rolling DSO", f"{latest_dso:.0f} Days")
+
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        col_p1, col_p2 = st.columns([1.3, 1])
+
+        with col_p1:
+            st.subheader("📊 Top 10 Debtors — Pareto Concentration (80/20)")
+            if not pareto_df.empty:
+                fig_pareto = make_subplots(specs=[[{"secondary_y": True}]])
+                fig_pareto.add_trace(
+                    go.Bar(
+                        x=pareto_df["Nom / R.S Client"],
+                        y=pareto_df["Net_Unpaid_Exposure"],
+                        name="Net Exposure (DZD)",
+                        marker_color=PRIMARY_COLOR,
+                    ),
+                    secondary_y=False,
+                )
+                fig_pareto.add_trace(
+                    go.Scatter(
+                        x=pareto_df["Nom / R.S Client"],
+                        y=pareto_df["Cumulative_Pct"],
+                        name="Cumulative Share (%)",
+                        mode="lines+markers",
+                        line=dict(color=SECONDARY_COLOR, width=3),
+                        marker=dict(
+                            size=8,
+                            color=PRIMARY_COLOR,
+                            line=dict(width=2, color=SECONDARY_COLOR),
+                        ),
+                    ),
+                    secondary_y=True,
+                )
+                fig_pareto.add_hline(
+                    y=80, line_dash="dash", line_color="#dc2626", secondary_y=True
+                )
+                fig_pareto.update_layout(
+                    yaxis_title="Net Exposure (DZD)",
+                    yaxis2_title="Cumulative Share (%)",
+                    yaxis2=dict(range=[0, 105]),
+                    xaxis_tickangle=-30,
+                    legend=dict(orientation="h", y=1.12),
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                )
+                st.plotly_chart(fig_pareto, use_container_width=True)
+            else:
+                st.info("No open debtor exposure to rank.")
+
+        with col_p2:
+            st.subheader("📑 Top 10 Debtors Breakdown")
+            if not pareto_df.empty:
+                st.dataframe(
+                    pareto_df.style.format(
+                        {
+                            "Net_Unpaid_Exposure": "{:,.0f} DZD",
+                            "Share_Pct": "{:.1f}%",
+                            "Cumulative_Pct": "{:.1f}%",
+                        }
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.info("No open debtor exposure to summarize.")
+
+        st.divider()
+
+        col_dso, col_rep = st.columns([1.3, 1])
+
+        with col_dso:
+            st.subheader("📉 Monthly & 3-Month Rolling DSO Trend")
+            if not dso_trend_df.empty:
+                fig_dso = go.Figure()
+                fig_dso.add_trace(
+                    go.Bar(
+                        x=dso_trend_df["Month"],
+                        y=dso_trend_df["DSO_Days"],
+                        name="Monthly DSO (Days)",
+                        marker_color=SECONDARY_COLOR,
+                        opacity=0.65,
+                    )
+                )
+                fig_dso.add_trace(
+                    go.Scatter(
+                        x=dso_trend_df["Month"],
+                        y=dso_trend_df["Rolling_3M_DSO"],
+                        name="3-Month Rolling DSO",
+                        mode="lines+markers",
+                        line=dict(color=PRIMARY_COLOR, width=3),
+                    )
+                )
+                fig_dso.add_hline(
+                    y=30,
+                    line_dash="dash",
+                    line_color="#16a34a",
+                    annotation_text="Target Net-30",
+                )
+                fig_dso.update_layout(
+                    yaxis_title="Days Sales Outstanding (DSO)",
+                    xaxis_title="",
+                    legend=dict(orientation="h", y=1.12),
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                )
+                st.plotly_chart(fig_dso, use_container_width=True)
+            else:
+                st.info("Not enough data to compute DSO trend.")
+
+        with col_rep:
+            st.subheader("🧑‍💼 Open Exposure by Sales Rep (Créé par)")
+            if not rep_exposure_df.empty:
+                st.dataframe(
+                    rep_exposure_df.style.format(
+                        {
+                            "Total_Billed": "{:,.0f} DZD",
+                            "Open_Balance": "{:,.0f} DZD",
+                            "Overdue_Balance": "{:,.0f} DZD",
+                            "Late_Rate_Pct": "{:.1f}%",
+                            "Avg_DBT": "{:.0f} d",
+                        }
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.info("No sales-rep exposure data available.")
 
 except Exception as e:
     st.error(f"Error processing uploaded files: {e}")
