@@ -410,8 +410,8 @@ try:
             .style.map(highlight_status, subset=["Gatekeeper_Status"])
             .format(
                 {
-                    "Net_Unpaid_Exposure": "{:,.2f} DZD",
-                    "Overdue_Balance": "{:,.2f} DZD",
+                    "Net_Unpaid_Exposure": "{:,.0f} DZD",
+                    "Overdue_Balance": "{:,.0f} DZD",
                     "Avg_DBT": "{:.0f} d",
                 }
             )
@@ -514,7 +514,7 @@ try:
             st.dataframe(
                 aging_summary.style.format(
                     {
-                        "Open_Balance": "{:,.2f} DZD",
+                        "Open_Balance": "{:,.0f} DZD",
                         "Share_Pct": "{:.1f}%",
                         "Avg_Days_Overdue": "{:.0f} d",
                     }
@@ -526,17 +526,17 @@ try:
         with st.expander("ℹ️ View CEI Formula Components"):
             st.write(
                 f"Beginning Receivables (before {cei_window}d window): "
-                f"{cei['beginning_receivables']:,.2f} DZD"
+                f"{cei['beginning_receivables']:,.0f} DZD"
             )
             st.write(
-                f"Net Credit Sales (in period): {cei['credit_sales']:,.2f} DZD"
+                f"Net Credit Sales (in period): {cei['credit_sales']:,.0f} DZD"
             )
             st.write(
-                f"Ending Total Receivables: {cei['ending_total_receivables']:,.2f} DZD"
+                f"Ending Total Receivables: {cei['ending_total_receivables']:,.0f} DZD"
             )
             st.write(
                 "Ending Current (Not Due) Receivables: "
-                f"{cei['ending_current_receivables']:,.2f} DZD"
+                f"{cei['ending_current_receivables']:,.0f} DZD"
             )
 
         st.divider()
@@ -550,7 +550,7 @@ try:
             "Total_Open",
         ]
         st.dataframe(
-            client_aging_df.style.format({c: "{:,.2f}" for c in bucket_cols}),
+            client_aging_df.style.format({c: "{:,.0f}" for c in bucket_cols}),
             use_container_width=True,
             height=400,
         )
