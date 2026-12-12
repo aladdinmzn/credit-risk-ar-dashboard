@@ -27,6 +27,33 @@ CANVAS_BG = "#a5d9f5"        # Soft Low-Glare Industrial Slate-Ice
 CARD_BG = "#fdfbfb"          # Muted Off-White Card Surface
 TEXT_BLACK = "#000000"
 
+def apply_navy_theme(fig):
+    """Forces all text, axes, ticks, legends, and data labels inside a Plotly chart to #11254e."""
+    fig.update_layout(
+        plot_bgcolor="rgba(0,0,0,0)",
+        paper_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=PRIMARY_COLOR, family="Space Grotesk, sans-serif", size=13),
+        title_font=dict(color=PRIMARY_COLOR, size=16),
+        legend=dict(font=dict(color=PRIMARY_COLOR, size=12)),
+    )
+    fig.update_xaxes(
+        tickfont=dict(color=PRIMARY_COLOR),
+        title_font=dict(color=PRIMARY_COLOR),
+        linecolor=PRIMARY_COLOR,
+    )
+    fig.update_yaxes(
+        tickfont=dict(color=PRIMARY_COLOR),
+        title_font=dict(color=PRIMARY_COLOR),
+        linecolor=PRIMARY_COLOR,
+        gridcolor="rgba(17, 37, 78, 0.12)",
+    )
+    # Forces text labels above/inside bars to #11254e
+    fig.update_traces(textfont_color=PRIMARY_COLOR, selector=dict(type="bar"))
+    # Forces any reference line annotations (like 'Due Date (0d)' or 'Target Net-30') to #11254e
+    fig.update_annotations(font=dict(color=PRIMARY_COLOR, size=12))
+    return fig
+
+
 st.markdown(
     f"""
     <style>
@@ -170,6 +197,12 @@ st.markdown(
             color: {TEXT_BLACK} !important;
             background-color: {CARD_BG} !important;
         }}
+        div[data-testid="stSpinner"] > div {{
+            color: #11254e !important;
+            font-family: 'Space Grotesk', sans-serif !important;
+            font-weight: 700 !important;
+            font-size: 1rem !important;
+        }}
     </style>
     """,
     unsafe_allow_html=True,
@@ -211,7 +244,7 @@ cei_window = st.sidebar.selectbox(
 
 
 # 2. Load & Process Data (Point-in-time dynamic across all 5 pillars)
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def get_all_data(t1_bytes, t2_bytes, r_date, window_days):
     t1_buf = io.BytesIO(t1_bytes)
     t2_buf = io.BytesIO(t2_bytes)
@@ -264,29 +297,31 @@ if uploaded_t1 is None or uploaded_t2 is None:
     st.stop()
 
 try:
-    (
-        df_invoices,
-        df_unallocated,
-        gatekeeper_df,
-        aging_summary,
-        client_aging_df,
-        cei,
-        beh_kpis,
-        method_friction_df,
-        client_discipline_df,
-        pareto_df,
-        conc_kpis,
-        dso_trend_df,
-        rep_exposure_df,
-        rfm_df,
-        cluster_summary_df,
-        ml_artifacts,
-    ) = get_all_data(
-        uploaded_t1.getvalue(),
-        uploaded_t2.getvalue(),
-        ref_date,
-        cei_window,
-    )
+    with st.spinner("⚙️ Processing Djawahir ledger, aging metrics & training ML risk models..."):
+        (
+            df_invoices,
+            df_unallocated,
+            gatekeeper_df,
+            aging_summary,
+            client_aging_df,
+            cei,
+            beh_kpis,
+            method_friction_df,
+            client_discipline_df,
+            pareto_df,
+            conc_kpis,
+            dso_trend_df,
+            rep_exposure_df,
+            rfm_df,
+            cluster_summary_df,
+            ml_artifacts,
+        ) = get_all_data(
+            uploaded_t1.getvalue(),
+            uploaded_t2.getvalue(),
+            ref_date,
+            cei_window,
+        )
+
 
     tab_a, tab_b, tab_c, tab_d, tab_ml = st.tabs(
         [
@@ -471,6 +506,7 @@ try:
                 paper_bgcolor="rgba(0,0,0,0)",
                 font=dict(color=PRIMARY_COLOR),
             )
+            fig_aging = apply_navy_theme(fig_aging)
             st.plotly_chart(fig_aging, use_container_width=True)
 
         with col_tbl:
@@ -580,6 +616,7 @@ try:
                     paper_bgcolor="rgba(0,0,0,0)",
                     font=dict(color=PRIMARY_COLOR),
                 )
+                fig_friction = apply_navy_theme(fig_friction)
                 st.plotly_chart(fig_friction, use_container_width=True)
             else:
                 st.info("No settled payments found in the dataset.")
@@ -678,6 +715,7 @@ try:
                     plot_bgcolor="rgba(0,0,0,0)",
                     paper_bgcolor="rgba(0,0,0,0)",
                 )
+                fig_pareto = apply_navy_theme(fig_pareto)
                 st.plotly_chart(fig_pareto, use_container_width=True)
             else:
                 st.info("No open debtor exposure to rank.")
@@ -738,6 +776,7 @@ try:
                     plot_bgcolor="rgba(0,0,0,0)",
                     paper_bgcolor="rgba(0,0,0,0)",
                 )
+                fig_dso = apply_navy_theme(fig_dso)
                 st.plotly_chart(fig_dso, use_container_width=True)
             else:
                 st.info("Not enough data to compute DSO trend.")
@@ -801,6 +840,7 @@ try:
                     paper_bgcolor="rgba(0,0,0,0)",
                     font=dict(color=PRIMARY_COLOR),
                 )
+                fig_cluster = apply_navy_theme(fig_cluster)
                 st.plotly_chart(fig_cluster, use_container_width=True)
             else:
                 st.info("Not enough data to build behavioral clusters.")
@@ -901,6 +941,7 @@ try:
                     paper_bgcolor="rgba(0,0,0,0)",
                     font=dict(color=PRIMARY_COLOR),
                 )
+                fig_fi = apply_navy_theme(fig_fi)
                 st.plotly_chart(fig_fi, use_container_width=True)
 
             with col_sim:
