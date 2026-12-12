@@ -95,6 +95,9 @@ def load_and_clean_djawahir(
     # Parse dates flexibly (handles '5/1/2025' and '05/01/2025')
     df1["Invoice_Date"] = pd.to_datetime(df1["Date"], dayfirst=True, errors="coerce")
 
+    # Point-in-Time Filter: Exclude any ledger rows recorded AFTER reference_date
+    df1 = df1[df1["Invoice_Date"].isna() | (df1["Invoice_Date"] <= ref_dt)].copy()
+
     # Parse all numeric columns safely
     num_cols = [
         "Montant Vente", "Montant Avoir", "Valeur Règlement",
@@ -118,6 +121,15 @@ def load_and_clean_djawahir(
     # 4. Extract Payment_Date from 'N° Pièce' via Regex (\d{1,2}/\d{1,2}/\d{4})
     extracted_dates = df_tx["N° Pièce"].fillna("").astype(str).str.extract(r"(\d{1,2}/\d{1,2}/\d{4})")[0]
     df_tx["Payment_Date"] = pd.to_datetime(extracted_dates, dayfirst=True, errors="coerce")
+        # Point-in-Time Payment Check: If paid AFTER reference_date, treat as still unpaid on reference_date
+    paid_after_ref = df_tx["Payment_Date"].notna() & (df_tx["Payment_Date"] > ref_dt)
+    df_tx.loc[paid_after_ref, "Payment_Date"] = pd.NaT
+    df_tx.loc[paid_after_ref, "Valeur Règlement"] = 0.0
+    df_tx.loc[paid_after_ref, "Solde Facture"] = np.maximum(
+        0.0,
+        df_tx.loc[paid_after_ref, "Montant Vente"] - df_tx.loc[paid_after_ref, "Remise globale"],
+    )
+
 
     # Flag settled/partially paid rows where Payment_Date failed regex parsing
     has_payment = df_tx["Valeur Règlement"] > 0

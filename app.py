@@ -1,6 +1,7 @@
 import io
 from datetime import date
 
+import numpy as np
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -16,20 +17,21 @@ from src.pillar_concentration import (
     build_monthly_dso_trend,
     build_sales_rep_exposure,
 )
+from src.ml_engine import run_rfm_kmeans_segmentation, train_late_payment_models
 
 st.set_page_config(page_title="AR & Credit Risk Intelligence", layout="wide")
 
 PRIMARY_COLOR = "#11254e"    # Deep Industrial Navy
 SECONDARY_COLOR = "#8ad6fb"  # Electric Sky Cyan
 CANVAS_BG = "#a5d9f5"        # Soft Low-Glare Industrial Slate-Ice
-CARD_BG = "#fdfbfbff"          # Muted Off-White Card Surface
+CARD_BG = "#fdfbfb"          # Muted Off-White Card Surface
 TEXT_BLACK = "#000000"
 
 st.markdown(
     f"""
     <style>
         /* Import Industrial & Technical Google Fonts */
-        @import url('https://googleapis.com');
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;700&display=swap');
 
         /* Low-Glare Industrial Canvas & Font */
         html, body, [class*="css"], .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
@@ -81,7 +83,7 @@ st.markdown(
         }}
         section[data-testid="stSidebar"] input,
         section[data-testid="stSidebar"] div[data-baseweb="select"] * {{
-            color: {SECONDARY_COLOR} !important;
+            color: {PRIMARY_COLOR} !important;
         }}
         section[data-testid="stSidebar"] [data-testid="stFileUploader"] section {{
             background-color: rgba(138, 214, 251, 0.14) !important;
@@ -109,7 +111,7 @@ st.markdown(
             box-shadow: 0 0 0 2px {SECONDARY_COLOR} !important;
         }}
 
-        /* Emphasized Industrial KPI Metric Cards (Soft Off-White Surface) */
+        /* Emphasized Industrial KPI Metric Cards */
         div[data-testid="stMetric"] {{
             background: linear-gradient(180deg, {CARD_BG} 0%, #e4eff9 100%) !important;
             border-left: 6px solid {PRIMARY_COLOR};
@@ -146,10 +148,10 @@ st.markdown(
             font-size: 1rem !important;
         }}
         button[data-baseweb="tab"][aria-selected="true"] {{
-            background-color: rgba(138, 214, 251, 0.28) !important;
+            background-color: rgba(253, 251, 251, 0.55) !important;
         }}
 
-        /* Dataframes & Tables: Low-Glare Off-White + Black Content (#000000) */
+        /* Dataframes & Tables: Off-White Surface + Crisp Black Content (#000000) */
         [data-testid="stDataFrame"], [data-testid="stTable"], table {{
             background-color: {CARD_BG} !important;
             color: {TEXT_BLACK} !important;
@@ -172,8 +174,6 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-
-
 
 # Top Branded Banner
 st.markdown(
@@ -201,13 +201,13 @@ uploaded_t2 = st.sidebar.file_uploader(
 
 st.sidebar.divider()
 st.sidebar.header("⚙️ Evaluation Settings")
-ref_date = st.sidebar.date_input("Reference Evaluation Date", value=date(2026, 12, 11))
+ref_date = st.sidebar.date_input("Reference Evaluation Date", value=date.today())
 cei_window = st.sidebar.selectbox(
     "CEI Lookback Period (Days)", options=[30, 90, 180, 365], index=1
 )
 
 
-# 2. Load & Process Data (cached by uploaded file bytes)
+# 2. Load & Process Data (Point-in-time dynamic across all 5 pillars)
 @st.cache_data
 def get_all_data(t1_bytes, t2_bytes, r_date, window_days):
     t1_buf = io.BytesIO(t1_bytes)
@@ -224,11 +224,13 @@ def get_all_data(t1_bytes, t2_bytes, r_date, window_days):
     beh_kpis, method_friction_df, client_discipline_df = build_payment_behavior_metrics(
         df_inv
     )
-
-    # Pillar D — Portfolio Concentration & DSO
     pareto_df, conc_kpis = build_pareto_debtors(gk, top_n=10)
     dso_trend_df = build_monthly_dso_trend(df_inv, reference_date=str(r_date))
     rep_exposure_df = build_sales_rep_exposure(df_inv)
+    rfm_df, cluster_summary_df = run_rfm_kmeans_segmentation(
+        df_inv, reference_date=str(r_date), n_clusters=3
+    )
+    ml_artifacts = train_late_payment_models(df_inv)
 
     return (
         df_inv,
@@ -244,6 +246,9 @@ def get_all_data(t1_bytes, t2_bytes, r_date, window_days):
         conc_kpis,
         dso_trend_df,
         rep_exposure_df,
+        rfm_df,
+        cluster_summary_df,
+        ml_artifacts,
     )
 
 
@@ -270,6 +275,9 @@ try:
         conc_kpis,
         dso_trend_df,
         rep_exposure_df,
+        rfm_df,
+        cluster_summary_df,
+        ml_artifacts,
     ) = get_all_data(
         uploaded_t1.getvalue(),
         uploaded_t2.getvalue(),
@@ -277,12 +285,13 @@ try:
         cei_window,
     )
 
-    tab_a, tab_b, tab_c, tab_d = st.tabs(
+    tab_a, tab_b, tab_c, tab_d, tab_ml = st.tabs(
         [
             "🚦 Go / No-Go Gatekeeper",
             "⏳ Aging Receivables & CEI",
             "💳 Payment Behavior & Friction",
             "📈 Concentration & DSO Trends",
+            "🤖 ML Risk Scoring & Segmentation",
         ]
     )
 
@@ -436,7 +445,7 @@ try:
                 "1-30 Days": "#4da6ff",
                 "31-60 Days": "#1e56a0",
                 "61-90 Days": PRIMARY_COLOR,
-                "90+ Days": "#b91c1c",
+                "90+ Days": "#09152e",
             }
             fig_aging = px.bar(
                 aging_summary,
@@ -655,7 +664,7 @@ try:
                     secondary_y=True,
                 )
                 fig_pareto.add_hline(
-                    y=80, line_dash="dash", line_color="#dc2626", secondary_y=True
+                    y=80, line_dash="dash", line_color=PRIMARY_COLOR, secondary_y=True
                 )
                 fig_pareto.update_layout(
                     yaxis_title="Net Exposure (DZD)",
@@ -701,7 +710,7 @@ try:
                         y=dso_trend_df["DSO_Days"],
                         name="Monthly DSO (Days)",
                         marker_color=SECONDARY_COLOR,
-                        opacity=0.65,
+                        opacity=0.85,
                     )
                 )
                 fig_dso.add_trace(
@@ -748,6 +757,286 @@ try:
                 )
             else:
                 st.info("No sales-rep exposure data available.")
+
+    # =========================================================================
+    # TAB 5: DATA SCIENCE LAYER — K-MEANS SEGMENTATION & LATE-PAYMENT PREDICTION
+    # =========================================================================
+    with tab_ml:
+        st.subheader(
+            "🧬 Part 1: Unsupervised RFM + Payment Discipline Clustering (K-Means)"
+        )
+        col_c1, col_c2 = st.columns([1.2, 1])
+
+        with col_c1:
+            if not rfm_df.empty:
+                fig_cluster = px.scatter(
+                    rfm_df,
+                    x="Avg_DBT",
+                    y="Monetary",
+                    size="Frequency",
+                    color="Persona",
+                    hover_name="Nom / R.S Client",
+                    hover_data={
+                        "Code client": True,
+                        "Late_Rate_Pct": ":.1f",
+                        "Recency_Days": True,
+                    },
+                    color_discrete_sequence=[
+                        PRIMARY_COLOR,
+                        SECONDARY_COLOR,
+                        "#2563eb",
+                        "#64748b",
+                    ],
+                    labels={
+                        "Avg_DBT": "Average Days Beyond Terms (Delay Discipline)",
+                        "Monetary": "Total Billed Volume (DZD)",
+                    },
+                )
+                fig_cluster.add_vline(x=0, line_dash="dash", line_color="#16a34a")
+                fig_cluster.update_layout(
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    font=dict(color=PRIMARY_COLOR),
+                )
+                st.plotly_chart(fig_cluster, use_container_width=True)
+            else:
+                st.info("Not enough data to build behavioral clusters.")
+
+        with col_c2:
+            st.markdown("Behavioral Segment Profiles")
+            if not cluster_summary_df.empty:
+                st.dataframe(
+                    cluster_summary_df.style.format(
+                        {
+                            "Avg_Recency_Days": "{:.0f} d",
+                            "Avg_Invoices": "{:.1f}",
+                            "Avg_Total_Billed": "{:,.0f} DZD",
+                            "Avg_DBT": "{:.1f} d",
+                            "Avg_Late_Rate_Pct": "{:.1f}%",
+                            "Total_Open_Exposure": "{:,.0f} DZD",
+                        }
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+            else:
+                st.info("No cluster profiles available.")
+
+        with st.expander("📋 View Full Client Cluster Assignments"):
+            if not rfm_df.empty:
+                st.dataframe(
+                    rfm_df[
+                        [
+                            "Code client",
+                            "Nom / R.S Client",
+                            "Persona",
+                            "Recency_Days",
+                            "Frequency",
+                            "Monetary",
+                            "Avg_DBT",
+                            "Late_Rate_Pct",
+                            "Open_Exposure",
+                        ]
+                    ].style.format(
+                        {
+                            "Monetary": "{:,.0f} DZD",
+                            "Avg_DBT": "{:.1f} d",
+                            "Late_Rate_Pct": "{:.1f}%",
+                            "Open_Exposure": "{:,.0f} DZD",
+                        }
+                    ),
+                    use_container_width=True,
+                )
+            else:
+                st.info("No client cluster assignments to display.")
+
+        st.divider()
+        st.subheader(
+            "🎯 Part 2: Supervised Late-Payment Risk Model (Chronological Validation)"
+        )
+
+        if ml_artifacts["status"] != "ok":
+            st.warning(ml_artifacts["message"])
+        else:
+            m1, m2, m3, m4 = st.columns(4)
+            auc_display = (
+                f"{ml_artifacts['roc_auc']:.3f}"
+                if ml_artifacts["roc_auc"] is not None
+                else "N/A"
+            )
+            m1.metric("Out-of-Time ROC-AUC", auc_display)
+            m2.metric("Test Accuracy", f"{ml_artifacts['accuracy_pct']:.1f}%")
+            m3.metric("Delay Prediction MAE", f"± {ml_artifacts['mae_days']:.1f} Days")
+            m4.metric(
+                "Train / Test Invoices",
+                f"{ml_artifacts['train_size']} / {ml_artifacts['test_size']}",
+            )
+
+            st.markdown("<br>", unsafe_allow_html=True)
+
+            col_fi, col_sim = st.columns([1, 1.2])
+
+            with col_fi:
+                st.markdown("🔍 Top Predictive Risk Drivers (Feature Importance)")
+                fi_df = ml_artifacts["feature_importance"]
+                fi_sorted = fi_df.sort_values("Importance_Pct", ascending=True)
+                fig_fi = px.bar(
+                    fi_sorted,
+                    x="Importance_Pct",
+                    y="Feature",
+                    orientation="h",
+                    text=fi_sorted["Importance_Pct"].apply(lambda x: f"{x:.1f}%"),
+                    color_discrete_sequence=[PRIMARY_COLOR],
+                    labels={
+                        "Importance_Pct": "Relative Importance (%)",
+                        "Feature": "",
+                    },
+                )
+                fig_fi.update_traces(textposition="outside")
+                fig_fi.update_layout(
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    font=dict(color=PRIMARY_COLOR),
+                )
+                st.plotly_chart(fig_fi, use_container_width=True)
+
+            with col_sim:
+                st.markdown("🧪 Interactive New Proforma / Intervention Risk Simulator")
+                profiles = ml_artifacts["client_profiles"]
+
+                if profiles.empty:
+                    st.info("No client profiles available for simulation.")
+                else:
+                    # Defensive label construction (NaN-safe, dtype-safe)
+                    profile_labels = (
+                        profiles["Code client"].astype(str)
+                        + " — "
+                        + profiles["Nom / R.S Client"]
+                        .fillna("(unknown)")
+                        .astype(str)
+                    )
+
+                    sim_client = st.selectbox(
+                        "Select Client Account:",
+                        options=profile_labels.tolist(),
+                    )
+                    c_code = sim_client.split(" — ")[0]
+                    c_rows = profiles[
+                        profiles["Code client"].astype(str) == str(c_code)
+                    ]
+                    if c_rows.empty:
+                        st.warning(
+                            "Client not found in profiles — selection may have gone stale."
+                        )
+                    else:
+                        c_row = c_rows.iloc[0]
+
+                        prior_avg = c_row["Prior_Avg_Amount"]
+                        prior_avg = (
+                            float(prior_avg) if pd.notna(prior_avg) else 100000.0
+                        )
+
+                        default_terms_val = c_row["Default_Terms"]
+                        try:
+                            default_terms = (
+                                int(default_terms_val)
+                                if pd.notna(default_terms_val)
+                                else 30
+                            )
+                        except (ValueError, TypeError):
+                            default_terms = 30
+                        terms_options = [15, 30, 45, 60, 90, 120]
+                        default_idx = (
+                            terms_options.index(default_terms)
+                            if default_terms in terms_options
+                            else 1
+                        )
+
+                        sim_col1, sim_col2 = st.columns(2)
+
+                        with sim_col1:
+                            sim_amount = st.number_input(
+                                "Proposed Proforma Amount (DZD)",
+                                min_value=10000.0,
+                                value=float(
+                                    max(100000.0, round(prior_avg, -3))
+                                ),
+                                step=50000.0,
+                            )
+                            sim_terms = st.selectbox(
+                                "Agreed Payment Terms (Days)",
+                                options=terms_options,
+                                index=default_idx,
+                            )
+
+                        with sim_col2:
+                            sim_has_po = st.checkbox(
+                                "Official Purchase Order (BC) Received", value=True
+                            )
+                            sim_a_terme = st.checkbox(
+                                "Contractual 'A Terme' Mode", value=False
+                            )
+                            sim_month = st.slider(
+                                "Expected Billing Month",
+                                1,
+                                12,
+                                int(ref_date.month),
+                            )
+
+                        ratio = (
+                            sim_amount / prior_avg
+                            if prior_avg > 0
+                            else 1.0
+                        )
+
+                        X_sim = pd.DataFrame(
+                            [
+                                {
+                                    "Log_Net_Billed": np.log1p(sim_amount),
+                                    "Payment_Terms_Days": sim_terms,
+                                    "Has_PO": int(sim_has_po),
+                                    "Is_A_Terme": int(sim_a_terme),
+                                    "Invoice_Month": sim_month,
+                                    "Prior_Invoice_Count": c_row[
+                                        "Prior_Invoice_Count"
+                                    ],
+                                    "Prior_Late_Rate": c_row["Prior_Late_Rate"],
+                                    "Prior_Avg_DBT": c_row["Prior_Avg_DBT"],
+                                    "Prior_Bounce_Count": c_row[
+                                        "Prior_Bounce_Count"
+                                    ],
+                                    "Amount_vs_Client_Avg": ratio,
+                                }
+                            ]
+                        )[ml_artifacts["feature_cols"]]
+
+                        late_prob = (
+                            float(ml_artifacts["classifier"].predict_proba(X_sim)[0, 1])
+                            * 100.0
+                        )
+                        pred_dbt = float(
+                            ml_artifacts["regressor"].predict(X_sim)[0]
+                        )
+
+                        res1, res2 = st.columns(2)
+                        res1.metric("Predicted Late Risk", f"{late_prob:.1f}%")
+                        res2.metric("Expected Delay (DBT)", f"{pred_dbt:+.0f} Days")
+
+                        if late_prob >= 70 or pred_dbt > 30:
+                            st.warning(
+                                "🛡️ ML Recommendation: High delay probability — "
+                                "require 50%–100% advance deposit before dispatching."
+                            )
+                        elif late_prob >= 40 or pred_dbt > 10:
+                            st.info(
+                                "📋 ML Recommendation: Moderate delay risk — "
+                                "confirm signed PO & bank transfer terms."
+                            )
+                        else:
+                            st.success(
+                                "✅ ML Recommendation: Low delay risk — "
+                                "safe to proceed under standard terms."
+                            )
 
 except Exception as e:
     st.error(f"Error processing uploaded files: {e}")
