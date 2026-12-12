@@ -83,7 +83,7 @@ st.markdown(
         }}
         section[data-testid="stSidebar"] input,
         section[data-testid="stSidebar"] div[data-baseweb="select"] * {{
-            color: {PRIMARY_COLOR} !important;
+            color: {CARD_BG} !important;
         }}
         section[data-testid="stSidebar"] [data-testid="stFileUploader"] section {{
             background-color: rgba(138, 214, 251, 0.14) !important;
@@ -185,6 +185,10 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# 1. Sidebar Logo, Direct File Upload & Controls
+st.sidebar.image("assets/logo.png", use_container_width=True)
+st.sidebar.divider()
 
 # 1. Sidebar Direct File Upload & Controls
 st.sidebar.header("📂 Upload Djawahir Exports")
